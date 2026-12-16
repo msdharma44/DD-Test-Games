@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Tilt racer</title>
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <meta name="claude:search" content="A 3D car racing game for phones. You speed up, brake, reverse and steer by tilting the phone, racing five computer-driven cars around a countryside circuit for three laps. Low-poly look with trees, hills and an evening sky. Arrow keys and on-screen pedals work as a backup.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;800&display=swap" rel="stylesheet">
@@ -62,7 +65,7 @@ h2{font-size:34px;line-height:1.05;margin:0 0 8px}
 
 <div id="menu" class="panel">
   <div class="card">
-    <h1>Tilt racer</h1>
+    <h1>Tilt racer <small style="font-size:14px;opacity:.7;font-weight:600">v3 · walls</small></h1>
     <p>Three laps against five cars. Drive with your phone, no buttons. Sideways (landscape) feels best.</p>
     <ul class="rules">
       <li><svg width="34" height="34" viewBox="0 0 34 34"><rect x="11" y="4" width="12" height="22" rx="3" fill="none" stroke="#ffd166" stroke-width="2.5" transform="rotate(-25 17 17)"/><path d="M27 6v8m0 0l-3-3m3 3l3-3" stroke="#fff" stroke-width="2.5" fill="none"/></svg><span>Tip the top of the phone away from you to speed up</span></li>
@@ -185,6 +188,31 @@ function nearest(x, z, from, range) {
   return best;
 }
 const lateral = (x, z, i) => (x - P[i].x) * NM[i].x + (z - P[i].z) * NM[i].z;
+// exact closest point on the centreline (segment projection), with a full search if the hint is lost
+function project(x, z, hint) {
+  let k = nearest(x, z, hint, 12);
+  if (Math.hypot(P[k].x - x, P[k].z - z) > WALL + 4) k = nearest(x, z);
+  let best = null;
+  for (const a of [(k + N - 1) % N, k]) {
+    const b = (a + 1) % N, ax = P[a].x, az = P[a].z, dx = P[b].x - ax, dz = P[b].z - az, len2 = dx * dx + dz * dz;
+    const u = clamp(((x - ax) * dx + (z - az) * dz) / len2, 0, 1), qx = ax + dx * u, qz = az + dz * u;
+    const d2 = (x - qx) ** 2 + (z - qz) ** 2;
+    if (!best || d2 < best.d2) { const l = Math.sqrt(len2), tx = dx / l, tz = dz / l; best = { d2, qx, qz, tx, tz, nx: -tz, nz: tx, k }; }
+  }
+  best.lat = (x - best.qx) * best.nx + (z - best.qz) * best.nz;
+  return best;
+}
+// hard lock: the car's centre can never be further than LIM from the centreline
+function lockOnTrack() {
+  for (let n = 0; n < 2; n++) {
+    const pr = project(me.x, me.z, me.idx);
+    me.idx = pr.k;
+    if (Math.abs(pr.lat) <= LIM) return pr;
+    const l = Math.sign(pr.lat) * LIM;
+    me.x = pr.qx + pr.nx * l; me.z = pr.qz + pr.nz * l;
+  }
+  return project(me.x, me.z, me.idx);
+}
 
 // seeded random so the world is the same each visit
 let seed = 7;
@@ -370,14 +398,11 @@ $('againBtn').addEventListener('click', startRace);
 
 // ---------- update ----------
 function wallHit(dt) {
-  const k = nearest(me.x, me.z, me.idx, 12);
-  const lat = lateral(me.x, me.z, k);
+  const pr = project(me.x, me.z, me.idx), lat = pr.lat;
   me.scrape = Math.max(0, me.scrape - dt);
-  if (Math.abs(lat) <= LIM) return;
-  const s = Math.sign(lat), n = NM[k], t = T[k];
-  // push the car back inside the barrier
-  const over = Math.abs(lat) - LIM;
-  me.x -= n.x * s * over; me.z -= n.z * s * over;
+  if (Math.abs(lat) < LIM - 0.02) return;
+  const s = Math.sign(lat), n = { x: pr.nx, z: pr.nz }, t = { x: pr.tx, z: pr.tz };
+  lockOnTrack(); // put the car back inside the barrier
   // how hard it went into the wall (speed towards the wall)
   const fx = Math.sin(me.h), fz = Math.cos(me.h);
   const into = (fx * n.x + fz * n.z) * s * me.v;
@@ -461,6 +486,7 @@ function updateAI(dt) {
       me.v *= 1 - 2.5 * dt; a.v *= 1 - 1.5 * dt;
     }
   }
+  lockOnTrack();
 }
 function place1() {
   let p = 1;
@@ -534,7 +560,7 @@ function resize() {
 }
 addEventListener('resize', resize); resize();
 requestAnimationFrame(frame);
-window.__game = { __P: P, me, ais, tilt, neutral, onOri, startRace, get state() { return state; }, L, keys };
+window.__game = { __P: P, project, LIM, me, ais, tilt, neutral, onOri, startRace, get state() { return state; }, L, keys };
 }
 </script>
 </body>
