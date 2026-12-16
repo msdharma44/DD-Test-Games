@@ -65,11 +65,11 @@ h2{font-size:34px;line-height:1.05;margin:0 0 8px}
 
 <div id="menu" class="panel">
   <div class="card">
-    <h1>Tilt racer <small style="font-size:14px;opacity:.7;font-weight:600">v3 · walls</small></h1>
-    <p>Three laps against five cars. Drive with your phone, no buttons. Sideways (landscape) feels best.</p>
+    <h1>Tilt racer <small style="font-size:14px;opacity:.7;font-weight:600">v4 · auto drive</small></h1>
+    <p>Three laps against five cars. The car drives itself, you just steer and slow down by moving the phone. Sideways (landscape) feels best.</p>
     <ul class="rules">
-      <li><svg width="34" height="34" viewBox="0 0 34 34"><rect x="11" y="4" width="12" height="22" rx="3" fill="none" stroke="#ffd166" stroke-width="2.5" transform="rotate(-25 17 17)"/><path d="M27 6v8m0 0l-3-3m3 3l3-3" stroke="#fff" stroke-width="2.5" fill="none"/></svg><span>Tip the top of the phone away from you to speed up</span></li>
-      <li><svg width="34" height="34" viewBox="0 0 34 34"><rect x="11" y="4" width="12" height="22" rx="3" fill="none" stroke="#ffd166" stroke-width="2.5" transform="rotate(20 17 17)"/><path d="M27 14V6m0 8l-3-3m3 3l3-3" stroke="#fff" stroke-width="2.5" fill="none" transform="rotate(180 27 10)"/></svg><span>Tip it back toward you to brake. Keep holding after you stop to reverse</span></li>
+      <li><svg width="34" height="34" viewBox="0 0 34 34"><rect x="11" y="4" width="12" height="22" rx="3" fill="none" stroke="#ffd166" stroke-width="2.5" transform="rotate(-25 17 17)"/><path d="M27 6v8m0 0l-3-3m3 3l3-3" stroke="#fff" stroke-width="2.5" fill="none"/></svg><span>The car speeds up by itself. Just hold the phone where you can see the screen</span></li>
+      <li><svg width="34" height="34" viewBox="0 0 34 34"><rect x="11" y="4" width="12" height="22" rx="3" fill="none" stroke="#ffd166" stroke-width="2.5" transform="rotate(20 17 17)"/><path d="M27 14V6m0 8l-3-3m3 3l3-3" stroke="#fff" stroke-width="2.5" fill="none" transform="rotate(180 27 10)"/></svg><span>Tip the top back toward you to slow down. Keep holding after you stop to reverse</span></li>
       <li><svg width="34" height="34" viewBox="0 0 34 34"><rect x="5" y="11" width="24" height="12" rx="3" fill="none" stroke="#ffd166" stroke-width="2.5" transform="rotate(-18 17 17)"/><path d="M5 30c6 3 18 3 24 0" stroke="#fff" stroke-width="2.5" fill="none"/></svg><span>Turn it left or right, like a steering wheel, to steer</span></li>
     </ul>
     <p>Hold the phone the way you like during the countdown. That angle becomes "neutral". Tap Center any time to reset it.</p>
@@ -87,6 +87,7 @@ const $ = id => document.getElementById(id);
 const R = Math.PI / 180;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const LAPS = 3, HW = 7.5, MAXV = 46, REVMAX = 9;
+const CRUISE = 34; // m/s the car drives at by itself (about 120 km/h)
 const WALL = HW + 1.7, LIM = WALL - 1.05; // barrier line and how far the car centre may go
 
 if (!window.THREE) { $('menu').querySelector('p').textContent = 'The 3D engine did not load. Check your connection and reload.'; }
@@ -331,7 +332,8 @@ let useTilt = false, steerS = 0;
 function readInput(dt) {
   let thr = 0, st = 0;
   if (useTilt && tilt.ok && neutral.pitch != null) {
-    thr = shape(neutral.pitch - tilt.pitch, 4, 20);
+    const d = neutral.pitch - tilt.pitch; // + = top tipped away, - = tipped back
+    thr = d > 0 ? 0.6 * shape(d, 5, 16) : shape(d, 6, 22); // small forward = mild boost, back = brake
     st = shape(tilt.roll - neutral.roll, 3, 24);
   }
   if (keys.ArrowUp || keys.w || touch.g) thr = 1;
@@ -431,10 +433,13 @@ function updatePlayer(dt, inp) {
   const vmax = MAXV * (1 - 0.4 * me.dmg / 100); // damage lowers top speed
   let { thr, st } = inp;
   if (state !== 'race') thr = 0;
-  if (thr > 0) {
+  if (thr >= 0 && state === 'race') {
+    // drives forward by itself; a small forward tip adds a boost
     me.hold = 0;
-    if (me.v < -0.3) me.v += 30 * thr * dt;
-    else me.v += 15 * thr * dt * (1 - 0.55 * me.v / MAXV);
+    const target = Math.min(vmax, CRUISE + (MAXV - CRUISE) * thr);
+    if (me.v < -0.3) me.v += 30 * dt;
+    else if (me.v < target) me.v += 15 * dt * (1 - 0.55 * me.v / MAXV);
+    else me.v += (target - me.v) * 0.8 * dt;
   } else if (thr < 0) {
     if (me.v > 0.3) { me.v += 32 * thr * dt; me.hold = 0; }
     else { me.hold += dt; if (me.hold > 0.35) me.v = Math.max(-REVMAX, me.v + 7 * thr * dt); else me.v = Math.min(me.v, 0) * (1 - dt * 3); }
