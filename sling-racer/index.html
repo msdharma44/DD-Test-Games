@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Sling racer</title>
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<meta name="claude:search" content="A 3D car racing game for phones. Pull back on the screen like a bow and let go to launch your car around a countryside circuit, racing five computer cars for two laps. Judge your power before each bend: hits with walls or cars add damage.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#1d2b3c;color:#fff;font:16px/1.4 Figtree,system-ui,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+canvas{display:block;position:fixed;inset:0}
+.safe{position:fixed;inset:0;padding:calc(10px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
+#hud{pointer-events:none;display:none}
+#hud.on{display:block}
+.chip{display:inline-block;background:rgba(10,20,35,.55);border-radius:12px;padding:6px 12px;margin:0 6px 6px 0;font-weight:800;font-size:17px}
+.chip small{font-weight:500;opacity:.75;font-size:13px;margin-right:4px}
+#spd{position:absolute;left:50%;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%);text-align:center;text-shadow:0 2px 8px rgba(0,0,0,.5)}
+#spd b{font-size:52px;line-height:1;display:block}
+#spd span{font-size:14px;opacity:.85}
+#gear{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:6px;background:#ff7a1a;font-weight:800}
+#gear.r{background:#e63946}
+#dmgChip.hurt{background:rgba(200,40,40,.75)}
+#dmgChip.hit{background:#e63946}
+#dmgChip.danger{animation:pulse .8s infinite}
+@keyframes pulse{50%{background:#e63946}}
+#stat{display:block;margin-top:4px;font-weight:800;font-size:15px;opacity:.9}
+#stat.go{color:#7dffa8}
+#meter{position:absolute;right:calc(14px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));width:64px;height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.6);background:rgba(10,20,35,.4)}
+#meter i{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px;border-radius:50%;background:#ffd166}
+#topr{position:absolute;right:calc(14px + env(safe-area-inset-right));top:calc(10px + env(safe-area-inset-top));pointer-events:auto;display:flex;gap:8px}
+button{font:800 16px Figtree,system-ui,sans-serif;color:#1d2b3c;background:#ffd166;border:0;border-radius:14px;min-height:44px;padding:10px 18px;cursor:pointer}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+button.ghost{background:rgba(10,20,35,.6);color:#fff}
+#big{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;font-weight:800;font-size:min(22vw,140px);text-shadow:0 4px 20px rgba(0,0,0,.45)}
+#note{position:fixed;left:50%;top:calc(58px + env(safe-area-inset-top));transform:translateX(-50%);background:rgba(10,20,35,.75);padding:8px 14px;border-radius:12px;font-size:15px;text-align:center;max-width:92vw;display:none;pointer-events:none}
+.panel{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(180deg,rgba(29,43,60,.35),rgba(29,43,60,.85));padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));overflow:auto}
+.card{max-width:520px;width:100%}
+h1{font-size:clamp(38px,9vw,56px);line-height:1.02;margin:0 0 10px;color:#ffd166}
+h2{font-size:34px;line-height:1.05;margin:0 0 8px}
+.card p{margin:0 0 14px;font-size:16px;opacity:.92}
+.rules{list-style:none;padding:0;margin:0 0 18px;display:grid;gap:8px}
+.rules li{background:rgba(10,20,35,.55);border-radius:12px;padding:10px 12px;display:flex;gap:12px;align-items:center}
+.rules svg{flex:none}
+.hide{display:none!important}
+#pad{position:fixed;inset:auto 0 0 0;display:none;justify-content:space-between;padding:0 calc(14px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));pointer-events:none}
+#pad.on{display:flex}
+#pad div{display:flex;gap:10px;pointer-events:auto}
+#pad button{width:84px;height:84px;font-size:26px;border-radius:50%;background:rgba(255,255,255,.22);color:#fff;padding:0}
+#pad button.on{background:rgba(255,209,102,.75);color:#1d2b3c}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="hud" class="safe">
+  <div><span class="chip"><small>Lap</small><span id="lap">1/2</span></span><span class="chip"><small>Pos</small><span id="pos">4/6</span></span><span class="chip"><small>Time</small><span id="time">0:00.0</span></span><span class="chip" id="dmgChip"><small>Damage</small><span id="dmg">0%</span></span></div>
+  <div id="topr"><button class="ghost" id="pauseBtn">Pause</button></div>
+  <div id="spd"><b id="kmh">0</b><span>km/h</span><span id="stat"></span></div>
+</div>
+<div id="big"></div>
+<div id="note"></div>
+
+<div id="menu" class="panel">
+  <div class="card">
+    <h1>Sling racer <small style="font-size:14px;opacity:.7;font-weight:600">v1</small></h1>
+    <p>Two laps against five cars. No tilting: you launch the car like an arrow from a bow.</p>
+    <ul class="rules">
+      <li><svg width="34" height="34" viewBox="0 0 34 34"><circle cx="17" cy="9" r="5" fill="#ffd166"/><path d="M17 15v14m0 0l-4-4m4 4l4-4" stroke="#fff" stroke-width="2.5" fill="none"/></svg><span>Touch anywhere, pull back, and let go. The car shoots the opposite way</span></li>
+      <li><svg width="34" height="34" viewBox="0 0 34 34"><g fill="#fff"><circle cx="6" cy="17" r="2.5"/><circle cx="13" cy="17" r="2.5"/><circle cx="20" cy="17" r="2.5"/></g><circle cx="28" cy="17" r="4" fill="none" stroke="#ffd166" stroke-width="2.5"/></svg><span>Pull further for more speed. The dots show where the car will stop</span></li>
+      <li><svg width="34" height="34" viewBox="0 0 34 34"><circle cx="17" cy="17" r="12" fill="none" stroke="#2bd66b" stroke-width="3"/><rect x="13" y="11" width="8" height="12" rx="2" fill="#ff7a1a"/></svg><span>Launch again when the ring under your car turns green</span></li>
+      <li><svg width="34" height="34" viewBox="0 0 34 34"><path d="M6 28L17 6l11 22z" fill="none" stroke="#e63946" stroke-width="2.5"/><path d="M17 14v7m0 3v1" stroke="#fff" stroke-width="2.5"/></svg><span>Go softer before bends. Hard hits on walls or cars add damage, and 100% wrecks the car</span></li>
+    </ul>
+    <button id="startBtn">Start race</button>
+  </div>
+</div>
+
+<div id="pausePanel" class="panel hide"><div class="card"><h2>Paused</h2><p>Tap Resume when you are ready.</p><button id="resumeBtn">Resume</button> <button class="ghost" id="quitBtn">Restart</button></div></div>
+<div id="endPanel" class="panel hide"><div class="card"><h2 id="endTitle">Finished</h2><p id="endText"></p><button id="againBtn">Race again</button></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const R = Math.PI / 180;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const LAPS = 2, HW = 7.5, MAXV = 44;
+const MAXL = 40, READY_V = 15, FRICT = 6; // launch speed (m/s), speed you can launch again below, rolling slow-down
+const powerLeft = d => 1 - 0.3 * d / 100; // damage takes away up to 30% of launch power
+const WALL = HW + 1.7, LIM = WALL - 1.05; // barrier line and how far the car centre may go
+
+if (!window.THREE) { $('menu').querySelector('p').textContent = 'The 3D engine did not load. Check your connection and reload.'; }
+
+// ---------- scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const skyCol = new THREE.Color('#f4a979');
+scene.background = skyCol;
+scene.fog = new THREE.Fog(skyCol, 140, 560);
+const cam = new THREE.PerspectiveCamera(65, 1, 0.5, 1000);
+scene.add(new THREE.HemisphereLight('#ffe7c4', '#2f5a35', 0.95));
+const sunL = new THREE.DirectionalLight('#fff0d4', 0.75);
+sunL.position.set(-200, 260, 160);
+scene.add(sunL);
+
+// ---------- track ----------
+const ctrl = [[0,0],[90,-14],[170,6],[215,70],[196,150],[128,176],[82,132],[28,160],[-48,184],[-118,142],[-142,64],[-100,8],[-46,-24]];
+const curve = new THREE.CatmullRomCurve3(ctrl.map(p => new THREE.Vector3(p[0] * 1.6, 0, p[1] * 1.6)), true, 'centripetal');
+const N = 800;
+const P = curve.getSpacedPoints(N); P.pop();
+const L = curve.getLength(), SEG = L / N;
+const T = [], NM = [];
+for (let i = 0; i < N; i++) {
+  const t = P[(i + 1) % N].clone().sub(P[(i + N - 1) % N]).normalize();
+  T.push(t); NM.push(new THREE.Vector3(-t.z, 0, t.x));
+}
+// safe corner speed per sample (looks ahead so cars brake before bends)
+const curv = T.map((t, i) => { const u = T[(i + 6) % N]; return Math.acos(clamp(t.dot(u), -1, 1)) / (6 * SEG); });
+const VC = curv.map((_, i) => { let m = 44; for (let j = 0; j < 40; j++) { const k = curv[(i + j) % N]; m = Math.min(m, Math.sqrt(15 / Math.max(k, 1e-4))); } return clamp(m, 14, 44); });
+
+function stripGeo(o1, o2, y, keep) {
+  const pos = [], idx = [];
+  for (let i = 0; i <= N; i++) {
+    const k = i % N, p = P[k], n = NM[k];
+    pos.push(p.x + n.x * o1, y, p.z + n.z * o1, p.x + n.x * o2, y, p.z + n.z * o2);
+  }
+  for (let i = 0; i < N; i++) { if (keep && !keep(i)) continue; const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+const mat = c => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide });
+scene.add(new THREE.Mesh(stripGeo(-HW, HW, 0.02), mat('#3b3f47')));
+scene.add(new THREE.Mesh(stripGeo(-0.18, 0.18, 0.05, i => i % 8 < 4), mat('#f2f2f2')));
+for (const s of [-1, 1]) {
+  scene.add(new THREE.Mesh(stripGeo(s * HW, s * (HW + 1.2), 0.04, i => (i >> 2) % 2 === 0), mat('#d7263d')));
+  scene.add(new THREE.Mesh(stripGeo(s * HW, s * (HW + 1.2), 0.04, i => (i >> 2) % 2 === 1), mat('#f5f5f5')));
+}
+// barriers on both sides so the car can't leave the track
+function wallGeo(o, h, keep) {
+  const pos = [], idx = [];
+  for (let i = 0; i <= N; i++) {
+    const k = i % N, p = P[k], n = NM[k];
+    const x = p.x + n.x * o, z = p.z + n.z * o;
+    pos.push(x, 0, z, x, h, z);
+  }
+  for (let i = 0; i < N; i++) { if (keep && !keep(i)) continue; const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+for (const s of [-1, 1]) {
+  scene.add(new THREE.Mesh(wallGeo(s * WALL, 1.1, i => (i >> 3) % 2 === 0), mat('#e9edf2')));
+  scene.add(new THREE.Mesh(wallGeo(s * WALL, 1.1, i => (i >> 3) % 2 === 1), mat('#1d8fe1')));
+  scene.add(new THREE.Mesh(stripGeo(s * WALL, s * (WALL + 0.5), 1.1), mat('#9aa3ad')));
+}
+// start line checker
+{
+  const g = new THREE.Group(), p = P[0], t = T[0];
+  const cols = 10, sq = (HW * 2) / cols;
+  for (let r = 0; r < 2; r++) for (let c = 0; c < cols; c++) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(sq, sq), mat((r + c) % 2 ? '#111' : '#fff'));
+    m.rotation.x = -Math.PI / 2; m.position.set(-HW + sq * (c + .5), 0.06, sq * (r - .5)); g.add(m);
+  }
+  g.position.copy(p); g.rotation.y = Math.atan2(t.x, t.z); scene.add(g);
+  // gantry
+  const postM = mat('#2b2d42');
+  for (const s of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.6, 7, 0.6), postM); post.position.set(s * (HW + 2), 3.5, 0); g.add(post); }
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(HW * 2 + 4.6, 1.4, 0.6), mat('#ffd166')); beam.position.set(0, 7, 0); g.add(beam);
+}
+// ground
+{
+  const gnd = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshLambertMaterial({ color: '#5f9b4a' }));
+  gnd.rotation.x = -Math.PI / 2; scene.add(gnd);
+}
+let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+for (const p of P) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z); }
+const CX = (minX + maxX) / 2, CZ = (minZ + maxZ) / 2;
+
+function nearest(x, z, from, range) {
+  let best = 0, bd = 1e18;
+  if (from == null) { for (let i = 0; i < N; i += 2) { const d = (P[i].x - x) ** 2 + (P[i].z - z) ** 2; if (d < bd) { bd = d; best = i; } } from = best; range = 4; }
+  for (let j = -range; j <= range; j++) { const i = (from + j + N) % N; const d = (P[i].x - x) ** 2 + (P[i].z - z) ** 2; if (d < bd) { bd = d; best = i; } }
+  return best;
+}
+const lateral = (x, z, i) => (x - P[i].x) * NM[i].x + (z - P[i].z) * NM[i].z;
+// exact closest point on the centreline (segment projection), with a full search if the hint is lost
+function project(x, z, hint) {
+  let k = nearest(x, z, hint, 12);
+  if (Math.hypot(P[k].x - x, P[k].z - z) > WALL + 4) k = nearest(x, z);
+  let best = null;
+  for (const a of [(k + N - 1) % N, k]) {
+    const b = (a + 1) % N, ax = P[a].x, az = P[a].z, dx = P[b].x - ax, dz = P[b].z - az, len2 = dx * dx + dz * dz;
+    const u = clamp(((x - ax) * dx + (z - az) * dz) / len2, 0, 1), qx = ax + dx * u, qz = az + dz * u;
+    const d2 = (x - qx) ** 2 + (z - qz) ** 2;
+    if (!best || d2 < best.d2) { const l = Math.sqrt(len2), tx = dx / l, tz = dz / l; best = { d2, qx, qz, tx, tz, nx: -tz, nz: tx, k }; }
+  }
+  best.lat = (x - best.qx) * best.nx + (z - best.qz) * best.nz;
+  return best;
+}
+// hard lock: the car's centre can never be further than LIM from the centreline
+function lockOnTrack() {
+  for (let n = 0; n < 2; n++) {
+    const pr = project(me.x, me.z, me.idx);
+    me.idx = pr.k;
+    if (Math.abs(pr.lat) <= LIM) return pr;
+    const l = Math.sign(pr.lat) * LIM;
+    me.x = pr.qx + pr.nx * l; me.z = pr.qz + pr.nz * l;
+  }
+  return project(me.x, me.z, me.idx);
+}
+
+// seeded random so the world is the same each visit
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+// trees
+{
+  const COUNT = 320;
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.35, 0.5, 2.2, 5), new THREE.MeshLambertMaterial({ color: '#6b4a2b' }), COUNT);
+  const crown = new THREE.InstancedMesh(new THREE.ConeGeometry(2.4, 6, 6), new THREE.MeshLambertMaterial({ color: '#2f6b3a' }), COUNT);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3();
+  const crownCols = ['#2f6b3a', '#3d7f3f', '#26583a', '#4f8a3a'].map(c => new THREE.Color(c));
+  let n = 0, tries = 0;
+  while (n < COUNT && tries < 6000) {
+    tries++;
+    const x = minX - 140 + rnd() * (maxX - minX + 280), z = minZ - 140 + rnd() * (maxZ - minZ + 280);
+    const i = nearest(x, z);
+    if (Math.hypot(P[i].x - x, P[i].z - z) < HW + 6) continue;
+    const k = 0.7 + rnd() * 0.8;
+    s.set(k, k, k);
+    m.compose(v.set(x, 1.1 * k, z), q, s); trunk.setMatrixAt(n, m);
+    m.compose(v.set(x, (2.2 + 3) * k, z), q, s); crown.setMatrixAt(n, m);
+    crown.setColorAt(n, crownCols[n % 4]);
+    n++;
+  }
+  trunk.count = crown.count = n;
+  scene.add(trunk, crown);
+}
+// distant hills
+{
+  const cols = ['#7d9a5a', '#8f8bb0', '#a98fa6', '#6e8f62'];
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2 + rnd() * 0.2, r = 520 + rnd() * 140, h = 60 + rnd() * 110;
+    const hill = new THREE.Mesh(new THREE.ConeGeometry(90 + rnd() * 80, h, 7), new THREE.MeshLambertMaterial({ color: cols[i % 4] }));
+    hill.position.set(CX + Math.cos(a) * r, h / 2 - 2, CZ + Math.sin(a) * r); scene.add(hill);
+  }
+  const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(40, 24), new THREE.MeshBasicMaterial({ color: '#fff2c2', fog: false }));
+  sunDisc.position.set(CX - 700, 140, CZ + 600); sunDisc.lookAt(CX, 0, CZ); scene.add(sunDisc);
+}
+
+// ---------- cars ----------
+function makeCar(color, player) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.7, 4.3), new THREE.MeshLambertMaterial({ color }));
+  body.position.y = 0.7; g.add(body);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.6, 2.1), new THREE.MeshLambertMaterial({ color: '#1c2633' }));
+  cab.position.set(0, 1.3, -0.35); g.add(cab);
+  const spoiler = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.12, 0.5), new THREE.MeshLambertMaterial({ color: player ? '#fff' : '#222' }));
+  spoiler.position.set(0, 1.25, -2.0); g.add(spoiler);
+  if (player) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.02, 4.32), new THREE.MeshLambertMaterial({ color: '#fff' })); st.position.y = 1.06; g.add(st); }
+  const wg = new THREE.CylinderGeometry(0.45, 0.45, 0.4, 10), wm = new THREE.MeshLambertMaterial({ color: '#15161a' });
+  for (const [x, z] of [[1.1, 1.35], [-1.1, 1.35], [1.1, -1.35], [-1.1, -1.35]]) { const w = new THREE.Mesh(wg, wm); w.rotation.z = Math.PI / 2; w.position.set(x, 0.45, z); g.add(w); }
+  const lm = new THREE.MeshBasicMaterial({ color: '#fff7d1' });
+  for (const x of [0.65, -0.65]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.18, 0.05), lm); l.position.set(x, 0.75, 2.16); g.add(l); }
+  const tm = new THREE.MeshBasicMaterial({ color: '#ff3b3b' });
+  for (const x of [0.65, -0.65]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.15, 0.05), tm); l.position.set(x, 0.8, -2.16); g.add(l); }
+  scene.add(g);
+  return g;
+}
+const AI_COLS = ['#e63946', '#1d8fe1', '#f4c430', '#2bb673', '#9b5de5'];
+const me = { mesh: makeCar('#ff7a1a', true), x: 0, z: 0, h: 0, v: 0, idx: 0, lapBase: 0, prog: 0, done: false, dmg: 0, scrape: 0, hits: 0, warn: 0 };
+const ais = AI_COLS.map(c => ({ mesh: makeCar(c), d: 0, off: 0, offT: 0, v: 0, skill: 1, t: 0, ph: 0, hitT: 0 }));
+
+function trackAt(d) {
+  const s = ((d % L) + L) % L, f = s / SEG, i = Math.floor(f) % N, j = (i + 1) % N, u = f - Math.floor(f);
+  return { x: P[i].x + (P[j].x - P[i].x) * u, z: P[i].z + (P[j].z - P[i].z) * u, n: NM[i], t: T[i], i };
+}
+
+// ---------- aim visuals ----------
+const ring = new THREE.Mesh(new THREE.RingGeometry(3.1, 3.7, 32), new THREE.MeshBasicMaterial({ color: '#2bd66b', transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08; scene.add(ring);
+const DOTS = 16, dots = [];
+const dotGeo = new THREE.CircleGeometry(0.55, 12);
+for (let i = 0; i < DOTS; i++) {
+  const d = new THREE.Mesh(dotGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, side: THREE.DoubleSide }));
+  d.rotation.x = -Math.PI / 2; d.position.y = 0.1; d.visible = false; scene.add(d); dots.push(d);
+}
+const stopMark = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.8, 24), new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide }));
+stopMark.rotation.x = -Math.PI / 2; stopMark.position.y = 0.11; stopMark.visible = false; scene.add(stopMark);
+const powCol = new THREE.Color();
+const powerColor = p => powCol.setHSL(0.33 - 0.33 * p, 0.9, 0.55);
+
+// ---------- input: pull back and let go ----------
+let camYaw = 0;
+const aim = { on: false, sx: 0, sy: 0, cx: 0, cy: 0, power: 0, dx: 0, dz: 1 };
+const ready = () => state === 'race' && !me.done && Math.abs(me.v) < READY_V;
+// how far the car rolls from speed v before it stops (friction + air drag)
+function stopDist(v) { let d = 0, s = v; while (s > 0.3) { const a = FRICT + 0.012 * s * s; d += s / 60; s -= a / 60; } return d; }
+function aimUpdate() {
+  const ddx = aim.cx - aim.sx, ddy = aim.cy - aim.sy;
+  const full = Math.max(120, 0.32 * Math.min(innerWidth, innerHeight));
+  aim.power = clamp(Math.hypot(ddx, ddy) / full, 0, 1);
+  // screen pull -> opposite direction on the ground (camera looks along camYaw)
+  const fx = Math.sin(camYaw), fz = Math.cos(camYaw), rx = -fz, rz = fx;
+  let wx = fx * ddy + rx * -ddx, wz = fz * ddy + rz * -ddx;
+  const l = Math.hypot(wx, wz);
+  if (l > 0.001) { aim.dx = wx / l; aim.dz = wz / l; }
+}
+function isUI(e) { return e.target && e.target.closest && e.target.closest('button,.panel'); }
+function aimStart(x, y) { if (state !== 'race' && state !== 'count') return; aim.on = true; aim.sx = aim.cx = x; aim.sy = aim.cy = y; aim.power = 0; }
+function aimMove(x, y) { if (!aim.on) return; aim.cx = x; aim.cy = y; aimUpdate(); }
+function aimEnd() {
+  if (!aim.on) return;
+  aim.on = false;
+  if (aim.power < 0.06) return;
+  if (!ready()) { flash(state === 'count' ? 'Wait for GO' : 'Wait for the green ring, the car is still too fast', 1.4); return; }
+  launch(aim.dx, aim.dz, aim.power);
+}
+function launch(dx, dz, power) {
+  me.h = Math.atan2(dx, dz);
+  me.v = MAXL * power * powerLeft(me.dmg);
+  me.launches++;
+}
+const pt = e => (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || e;
+addEventListener('touchstart', e => { if (isUI(e)) return; e.preventDefault(); const p = pt(e); aimStart(p.clientX, p.clientY); }, { passive: false });
+addEventListener('touchmove', e => { if (!aim.on) return; e.preventDefault(); const p = pt(e); aimMove(p.clientX, p.clientY); }, { passive: false });
+addEventListener('touchend', e => { if (!aim.on) return; e.preventDefault(); aimEnd(); }, { passive: false });
+addEventListener('touchcancel', () => { aim.on = false; });
+addEventListener('mousedown', e => { if (isUI(e)) return; aimStart(e.clientX, e.clientY); });
+addEventListener('mousemove', e => aimMove(e.clientX, e.clientY));
+addEventListener('mouseup', () => aimEnd());
+
+// ---------- game state ----------
+let state = 'menu', clock = 0, raceTime = 0, countT = 0, paused = false, endTimer = 0;
+function place() {
+  const slots = 6, playerSlot = 3;
+  let ai = 0;
+  for (let k = 0; k < slots; k++) {
+    const i = (N - 5 - k * 9 + N) % N, off = k % 2 ? 3.2 : -3.2;
+    if (k === playerSlot) {
+      me.x = P[i].x + NM[i].x * off; me.z = P[i].z + NM[i].z * off; me.h = Math.atan2(T[i].x, T[i].z);
+      me.v = 0; me.idx = i; me.lapBase = -L; me.prog = i * SEG - L; me.done = false; me.dmg = 0; me.scrape = 0; me.hits = 0; me.warn = 0; me.launches = 0;
+      camYaw = me.h;
+    } else {
+      const a = ais[ai++];
+      a.d = i * SEG - L; a.off = a.offT = off; a.v = 0; a.skill = AI_PACE * (0.9 + rnd() * 0.16); a.t = 1 + rnd() * 3; a.ph = rnd() * 6; a.hitT = 0;
+    }
+  }
+}
+const AI_PACE = 0.58; // computer cars' share of their full corner speed
+place();
+
+function startRace() {
+  place(); raceTime = 0; countT = 3.6; state = 'count'; endTimer = 0; aim.on = false;
+  $('menu').classList.add('hide'); $('endPanel').classList.add('hide'); $('hud').classList.add('on');
+}
+
+let noteT = 0;
+function flash(t, s = 2.5) { $('note').textContent = t; $('note').style.display = 'block'; noteT = s; }
+
+$('startBtn').addEventListener('click', startRace);
+$('pauseBtn').addEventListener('click', () => { if (state === 'race' || state === 'count') { paused = true; aim.on = false; $('pausePanel').classList.remove('hide'); } });
+$('resumeBtn').addEventListener('click', () => { paused = false; $('pausePanel').classList.add('hide'); });
+$('quitBtn').addEventListener('click', () => { paused = false; $('pausePanel').classList.add('hide'); startRace(); });
+$('againBtn').addEventListener('click', startRace);
+
+// ---------- damage ----------
+function addDamage(amt, what) {
+  if (amt <= 0 || state !== 'race' || me.done) return;
+  me.dmg = Math.min(100, me.dmg + amt); me.hits++;
+  const c = $('dmgChip'); c.classList.add('hit'); setTimeout(() => c.classList.remove('hit'), 300);
+  if (navigator.vibrate) navigator.vibrate(amt > 4 ? 90 : 40);
+  if (me.dmg >= 100) { wreck(); return; }
+  const lvl = me.dmg >= 90 ? 3 : me.dmg >= 80 ? 2 : me.dmg >= 60 ? 1 : 0;
+  if (lvl > me.warn) {
+    me.warn = lvl;
+    flash(lvl === 3 ? `Damage ${Math.round(me.dmg)}%! One or two more big hits will wreck the car` : lvl === 2 ? `Damage ${Math.round(me.dmg)}%, the car is in bad shape. Go gently` : `Damage ${Math.round(me.dmg)}%. Take the bends slower`, 3);
+  } else flash(`${what}! +${amt.toFixed(1)}% damage (${Math.round(me.dmg)}%)`, 1.4);
+}
+function wreck() {
+  if (state !== 'race' || me.done) return;
+  me.done = true; me.v = 0; me.dmg = 100;
+  state = 'end'; endTimer = 1.2;
+  flash('Car wrecked!', 2);
+  if (navigator.vibrate) navigator.vibrate([120, 60, 200]);
+  $('endTitle').textContent = 'Car wrecked';
+  $('endText').textContent = `Damage reached 100% after ${fmt(raceTime)} and ${me.hits} hits. Launch softer before bends to finish.`;
+  $('againBtn').textContent = 'Retry';
+}
+function wallHit(dt) {
+  const pr = project(me.x, me.z, me.idx), lat = pr.lat;
+  me.scrape = Math.max(0, me.scrape - dt);
+  if (Math.abs(lat) < LIM - 0.02) return;
+  const s = Math.sign(lat), n = { x: pr.nx, z: pr.nz }, t = { x: pr.tx, z: pr.tz };
+  lockOnTrack();
+  const fx = Math.sin(me.h), fz = Math.cos(me.h);
+  const into = (fx * n.x + fz * n.z) * s * me.v;
+  if (into > 0) {
+    const imp = into;
+    me.v *= clamp(1 - imp / 18, 0.3, 1);
+    // slide along the barrier
+    const dir = fx * t.x + fz * t.z >= 0 ? 1 : -1;
+    const along = Math.atan2(t.x * dir, t.z * dir);
+    let dh = along - me.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+    me.h += dh * clamp(0.5 + imp / 20, 0, 1);
+    // damage grows with how hard the car hits; light touches are free
+    if (imp > 4 && me.scrape <= 0) { me.scrape = 0.6; addDamage(Math.min(7, (imp - 4) * 0.45), "Wall hit"); }
+  }
+  me.v -= me.v * 0.6 * dt; // scraping slows the car, no damage
+}
+
+// ---------- update ----------
+function updatePlayer(dt) {
+  if (me.v > 0) {
+    me.v -= (FRICT + 0.012 * me.v * me.v) * dt;
+    if (me.v < 0.25) me.v = 0;
+  }
+  me.x += Math.sin(me.h) * me.v * dt; me.z += Math.cos(me.h) * me.v * dt;
+  wallHit(dt);
+  const ni = nearest(me.x, me.z, me.idx, 12);
+  if (me.idx > N * 0.8 && ni < N * 0.2) me.lapBase += L;
+  else if (me.idx < N * 0.2 && ni > N * 0.8) me.lapBase -= L;
+  me.idx = ni;
+  if (!me.done) me.prog = me.lapBase + ni * SEG;
+  me.lat = lateral(me.x, me.z, ni);
+  if (!me.done && state === 'race' && me.prog >= LAPS * L) { me.done = true; finish(); }
+}
+function updateAI(dt) {
+  for (const a of ais) {
+    const tr = trackAt(a.d);
+    a.t -= dt; a.hitT = Math.max(0, a.hitT - dt);
+    if (a.t < 0) { a.t = 2 + rnd() * 4; a.offT = (rnd() * 2 - 1) * 4.5; }
+    let target = VC[tr.i] * a.skill * (1 + 0.06 * Math.sin(clock * 0.7 + a.ph));
+    if (state !== 'race' && state !== 'end') target = 0;
+    const gapMe = me.prog - a.d;
+    if (gapMe > 0 && gapMe < 10 && Math.abs((me.lat || 0) - a.off) < 2.8) a.offT = me.lat > 0 ? -4.5 : 4.5;
+    for (const b of ais) { if (b === a) continue; const g = b.d - a.d; if (g > 0 && g < 8 && Math.abs(b.off - a.off) < 2.6) { target = Math.min(target, b.v * 0.95); a.offT = b.off > 0 ? -4 : 4; } }
+    a.v += clamp(target - a.v, -26 * dt, 9 * dt);
+    a.d += a.v * dt;
+    a.off += clamp(a.offT - a.off, -2.2 * dt, 2.2 * dt);
+    const p = trackAt(a.d);
+    a.x = p.x + p.n.x * a.off; a.z = p.z + p.n.z * a.off; a.t2 = p.t;
+    a.mesh.position.set(a.x, 0, a.z);
+    a.mesh.rotation.y = Math.atan2(p.t.x, p.t.z);
+  }
+  // crashes with the player: damage grows with how fast the two cars meet
+  for (const a of ais) {
+    const dx = me.x - a.x, dz = me.z - a.z, d = Math.hypot(dx, dz);
+    if (d < 2.8 && d > 0.001) {
+      const nx = dx / d, nz = dz / d;
+      me.x += nx * (2.8 - d); me.z += nz * (2.8 - d);
+      const vmx = Math.sin(me.h) * me.v, vmz = Math.cos(me.h) * me.v;
+      const vax = a.t2.x * a.v, vaz = a.t2.z * a.v;
+      const close = (vax - vmx) * nx + (vaz - vmz) * nz; // speed the cars meet at
+      if (close > 0) {
+        // bounce: the player's car is pushed away, the other car loses speed
+        const nvx = vmx + nx * close * 0.7, nvz = vmz + nz * close * 0.7;
+        me.v = Math.hypot(nvx, nvz); if (me.v > 0.3) me.h = Math.atan2(nvx, nvz);
+        a.v *= 0.75;
+        if (close > 3 && a.hitT <= 0) { a.hitT = 0.8; addDamage(Math.min(7, (close - 3) * 0.45), "Car crash"); }
+      }
+    }
+  }
+  if (state !== 'menu') lockOnTrack();
+}
+function place1() {
+  let p = 1;
+  for (const a of ais) if (a.d > me.prog) p++;
+  return p;
+}
+const ord = n => n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
+const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+function finish() {
+  const p = place1();
+  state = 'end'; endTimer = 1.6;
+  $('endTitle').textContent = p === 1 ? 'You won!' : `You finished ${ord(p)}`;
+  $('againBtn').textContent = 'Race again';
+  $('endText').textContent = `${ord(p)} of 6 · time ${fmt(raceTime)} · ${me.launches} launches · damage ${Math.round(me.dmg)}%`;
+}
+
+const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmp = new THREE.Vector3();
+let hudT = 0, last = performance.now(), orbit = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  let dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (paused) dt = 0;
+  clock += dt;
+  if (state === 'count') {
+    countT -= dt;
+    $('big').textContent = countT > 3 ? '' : countT > 0 ? Math.ceil(countT) : 'GO';
+    if (countT <= 0) state = 'race';
+  } else if (state === 'race') {
+    raceTime += dt;
+    if (countT > -1) { countT -= dt; if (countT <= -1) $('big').textContent = ''; }
+  }
+  if (state === 'end' && endTimer > 0) { endTimer -= dt; if (endTimer <= 0) $('endPanel').classList.remove('hide'); }
+  if (noteT > 0) { noteT -= dt; if (noteT <= 0) $('note').style.display = 'none'; }
+
+  if (state !== 'menu' && dt > 0) updatePlayer(dt);
+  if (dt > 0) updateAI(dt);
+  me.mesh.position.set(me.x, 0, me.z); me.mesh.rotation.y = me.h;
+
+  // ring and aim line
+  ring.position.x = me.x; ring.position.z = me.z;
+  const rdy = ready();
+  ring.material.color.set(rdy ? '#2bd66b' : '#9aa3ad'); ring.material.opacity = rdy ? 0.9 : 0.35;
+  ring.visible = state === 'race' || state === 'count';
+  const showAim = aim.on && aim.power >= 0.06;
+  if (showAim) {
+    const v0 = MAXL * aim.power * powerLeft(me.dmg), dist = Math.min(stopDist(v0), 190);
+    const col = powerColor(aim.power);
+    for (let i = 0; i < DOTS; i++) {
+      const f = (i + 1) / (DOTS + 1) * dist;
+      dots[i].position.set(me.x + aim.dx * (3 + f), 0.1, me.z + aim.dz * (3 + f));
+      dots[i].material.color.copy(col); dots[i].material.opacity = rdy ? 0.95 : 0.35; dots[i].visible = true;
+    }
+    stopMark.position.set(me.x + aim.dx * (3 + dist), 0.11, me.z + aim.dz * (3 + dist)); stopMark.material.color.copy(col); stopMark.visible = true;
+  } else { for (const d of dots) d.visible = false; stopMark.visible = false; }
+
+  if (state === 'menu') {
+    orbit += dt * 0.12;
+    cam.position.set(me.x + Math.sin(orbit) * 26, 14, me.z + Math.cos(orbit) * 26);
+    cam.lookAt(me.x, 1, me.z);
+    camPos.copy(cam.position);
+  } else {
+    // high camera that faces down the road a little ahead, so you can judge the next bend
+    const ahead = trackAt(me.prog + 18).t;
+    let want = Math.atan2(ahead.x, ahead.z), dy = Math.atan2(Math.sin(want - camYaw), Math.cos(want - camYaw));
+    if (!aim.on) camYaw += dy * Math.min(1, dt * 1.6); // hold the view still while aiming
+    const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
+    tmp.set(me.x - fx * 20, 27, me.z - fz * 20);
+    camPos.lerp(tmp, Math.min(1, dt * 4));
+    camLook.set(me.x + fx * 16, 0, me.z + fz * 16);
+    cam.position.copy(camPos); cam.lookAt(camLook);
+  }
+
+  hudT -= dt;
+  if (hudT <= 0 && state !== 'menu') {
+    hudT = 0.1;
+    $('kmh').textContent = Math.round(Math.abs(me.v) * 3.6);
+    $('lap').textContent = `${clamp(Math.floor(me.prog / L) + 1, 1, LAPS)}/${LAPS}`;
+    $('pos').textContent = `${place1()}/6`;
+    $('time').textContent = fmt(raceTime);
+    $('dmg').textContent = `${Math.round(me.dmg)}%`;
+    $('dmgChip').classList.toggle('hurt', me.dmg >= 60); $('dmgChip').classList.toggle('danger', me.dmg >= 85);
+    $('stat').textContent = aim.on && aim.power >= 0.06 ? `Power ${Math.round(aim.power * powerLeft(me.dmg) * 100)}%` : state === 'count' ? 'Get ready' : rdy ? 'Ready: pull back and let go' : state === 'race' ? 'Rolling…' : '';
+    $('stat').classList.toggle('go', rdy && !aim.on);
+  }
+  renderer.render(scene, cam);
+}
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h); cam.aspect = w / h; cam.fov = w < h ? 70 : 58; cam.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+requestAnimationFrame(frame);
+window.__game = { __P: P, T, project, LIM, me, ais, launch, aim, startRace, ready, stopDist, get state() { return state; }, get camYaw() { return camYaw; }, L, MAXL, FRICT };
+}
+</script>
+</body>
+</html>
