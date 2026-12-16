@@ -65,7 +65,7 @@ h2{font-size:34px;line-height:1.05;margin:0 0 8px}
 
 <div id="menu" class="panel">
   <div class="card">
-    <h1>Tilt racer <small style="font-size:14px;opacity:.7;font-weight:600">v4 · auto drive</small></h1>
+    <h1>Tilt racer <small style="font-size:14px;opacity:.7;font-weight:600">v5 · damage</small></h1>
     <p>Three laps against five cars. The car drives itself, you just steer and slow down by moving the phone. Sideways (landscape) feels best.</p>
     <ul class="rules">
       <li><svg width="34" height="34" viewBox="0 0 34 34"><rect x="11" y="4" width="12" height="22" rx="3" fill="none" stroke="#ffd166" stroke-width="2.5" transform="rotate(-25 17 17)"/><path d="M27 6v8m0 0l-3-3m3 3l3-3" stroke="#fff" stroke-width="2.5" fill="none"/></svg><span>The car speeds up by itself. Just hold the phone where you can see the screen</span></li>
@@ -87,6 +87,7 @@ const $ = id => document.getElementById(id);
 const R = Math.PI / 180;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const LAPS = 3, HW = 7.5, MAXV = 46, REVMAX = 9;
+const speedLeft = d => 1 - 0.6 * d / 100; // top speed share left at damage d (100% -> 40%)
 const CRUISE = 34; // m/s the car drives at by itself (about 120 km/h)
 const WALL = HW + 1.7, LIM = WALL - 1.05; // barrier line and how far the car centre may go
 
@@ -419,7 +420,7 @@ function wallHit(dt) {
     if (imp > 3 && me.scrape <= 0) {
       const add = Math.min(15, imp * 0.7);
       me.dmg = Math.min(100, me.dmg + add); me.hits++; me.scrape = 0.5;
-      flash(me.dmg >= 100 ? 'Car badly damaged' : `Wall hit! Damage ${Math.round(me.dmg)}%`, 1.4);
+      if (me.dmg < 100) flash(`Wall hit! Damage ${Math.round(me.dmg)}% · top speed ${Math.round(MAXV * speedLeft(me.dmg) * 3.6)} km/h`, 1.6);
       const c = $('dmgChip'); c.classList.add('hit'); setTimeout(() => c.classList.remove('hit'), 300);
       if (navigator.vibrate) navigator.vibrate(60);
     }
@@ -427,16 +428,27 @@ function wallHit(dt) {
   // scraping along the wall wears the car a little and slows it
   me.v -= me.v * 0.8 * dt;
   me.dmg = Math.min(100, me.dmg + Math.abs(me.v) * 0.04 * dt);
+  if (me.dmg >= 100) wreck();
+}
+function wreck() {
+  if (state !== 'race' || me.done) return;
+  me.done = true; me.v = 0; me.dmg = 100;
+  state = 'end'; endTimer = 1.2;
+  flash('Car wrecked!', 2);
+  if (navigator.vibrate) navigator.vibrate([120, 60, 200]);
+  $('endTitle').textContent = 'Car wrecked';
+  $('endText').textContent = `Race failed: damage reached 100% after ${fmt(raceTime)}. Hit the walls less to finish.`;
+  $('againBtn').textContent = 'Retry';
 }
 function updatePlayer(dt, inp) {
   const i = me.idx = nearest(me.x, me.z, me.idx, 12);
-  const vmax = MAXV * (1 - 0.4 * me.dmg / 100); // damage lowers top speed
+  const vmax = MAXV * speedLeft(me.dmg); // damage lowers top speed
   let { thr, st } = inp;
   if (state !== 'race') thr = 0;
   if (thr >= 0 && state === 'race') {
     // drives forward by itself; a small forward tip adds a boost
     me.hold = 0;
-    const target = Math.min(vmax, CRUISE + (MAXV - CRUISE) * thr);
+    const target = Math.min(vmax, (CRUISE + (MAXV - CRUISE) * thr) * speedLeft(me.dmg));
     if (me.v < -0.3) me.v += 30 * dt;
     else if (me.v < target) me.v += 15 * dt * (1 - 0.55 * me.v / MAXV);
     else me.v += (target - me.v) * 0.8 * dt;
@@ -504,6 +516,7 @@ function finish() {
   const p = place1();
   state = 'end'; endTimer = 1.6;
   $('endTitle').textContent = p === 1 ? 'You won!' : `You finished ${ord(p)}`;
+  $('againBtn').textContent = 'Race again';
   $('endText').textContent = `${ord(p)} of 6 · time ${fmt(raceTime)} · damage ${Math.round(me.dmg)}%`;
 }
 
