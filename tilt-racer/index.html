@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Tilt racer</title>
+<meta name="claude:search" content="A 3D car racing game for phones. You speed up, brake, reverse and steer by tilting the phone, racing five computer-driven cars around a countryside circuit for three laps. Low-poly look with trees, hills and an evening sky. Arrow keys and on-screen pedals work as a backup.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#1d2b3c;color:#fff;font:16px/1.4 Figtree,system-ui,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+canvas{display:block;position:fixed;inset:0}
+.safe{position:fixed;inset:0;padding:calc(10px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
+#hud{pointer-events:none;display:none}
+#hud.on{display:block}
+.chip{display:inline-block;background:rgba(10,20,35,.55);border-radius:12px;padding:6px 12px;margin:0 6px 6px 0;font-weight:800;font-size:17px}
+.chip small{font-weight:500;opacity:.75;font-size:13px;margin-right:4px}
+#spd{position:absolute;left:50%;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%);text-align:center;text-shadow:0 2px 8px rgba(0,0,0,.5)}
+#spd b{font-size:52px;line-height:1;display:block}
+#spd span{font-size:14px;opacity:.85}
+#gear{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:6px;background:#ff7a1a;font-weight:800}
+#gear.r{background:#e63946}
+#meter{position:absolute;right:calc(14px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));width:64px;height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.6);background:rgba(10,20,35,.4)}
+#meter i{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px;border-radius:50%;background:#ffd166}
+#topr{position:absolute;right:calc(14px + env(safe-area-inset-right));top:calc(10px + env(safe-area-inset-top));pointer-events:auto;display:flex;gap:8px}
+button{font:800 16px Figtree,system-ui,sans-serif;color:#1d2b3c;background:#ffd166;border:0;border-radius:14px;min-height:44px;padding:10px 18px;cursor:pointer}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+button.ghost{background:rgba(10,20,35,.6);color:#fff}
+#big{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;font-weight:800;font-size:min(22vw,140px);text-shadow:0 4px 20px rgba(0,0,0,.45)}
+#note{position:fixed;left:50%;top:calc(58px + env(safe-area-inset-top));transform:translateX(-50%);background:rgba(10,20,35,.75);padding:8px 14px;border-radius:12px;font-size:15px;text-align:center;max-width:92vw;display:none;pointer-events:none}
+.panel{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(180deg,rgba(29,43,60,.35),rgba(29,43,60,.85));padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));overflow:auto}
+.card{max-width:520px;width:100%}
+h1{font-size:clamp(38px,9vw,56px);line-height:1.02;margin:0 0 10px;color:#ffd166}
+h2{font-size:34px;line-height:1.05;margin:0 0 8px}
+.card p{margin:0 0 14px;font-size:16px;opacity:.92}
+.rules{list-style:none;padding:0;margin:0 0 18px;display:grid;gap:8px}
+.rules li{background:rgba(10,20,35,.55);border-radius:12px;padding:10px 12px;display:flex;gap:12px;align-items:center}
+.rules svg{flex:none}
+.hide{display:none!important}
+#pad{position:fixed;inset:auto 0 0 0;display:none;justify-content:space-between;padding:0 calc(14px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));pointer-events:none}
+#pad.on{display:flex}
+#pad div{display:flex;gap:10px;pointer-events:auto}
+#pad button{width:84px;height:84px;font-size:26px;border-radius:50%;background:rgba(255,255,255,.22);color:#fff;padding:0}
+#pad button.on{background:rgba(255,209,102,.75);color:#1d2b3c}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="hud" class="safe">
+  <div><span class="chip"><small>Lap</small><span id="lap">1/3</span></span><span class="chip"><small>Pos</small><span id="pos">4/6</span></span><span class="chip"><small>Time</small><span id="time">0:00.0</span></span></div>
+  <div id="topr"><button class="ghost" id="recenter">Center</button><button class="ghost" id="pauseBtn">Pause</button></div>
+  <div id="spd"><b id="kmh">0</b><span>km/h</span><span id="gear">D</span></div>
+  <div id="meter" aria-hidden="true"><i id="dot"></i></div>
+</div>
+<div id="big"></div>
+<div id="note"></div>
+<div id="pad"><div><button id="tl" aria-label="Steer left">◀</button><button id="tr" aria-label="Steer right">▶</button></div><div><button id="tb" aria-label="Brake or reverse">▼</button><button id="tg" aria-label="Speed up">▲</button></div></div>
+
+<div id="menu" class="panel">
+  <div class="card">
+    <h1>Tilt racer</h1>
+    <p>Three laps against five cars. Drive with your phone, no buttons. Sideways (landscape) feels best.</p>
+    <ul class="rules">
+      <li><svg width="34" height="34" viewBox="0 0 34 34"><rect x="11" y="4" width="12" height="22" rx="3" fill="none" stroke="#ffd166" stroke-width="2.5" transform="rotate(-25 17 17)"/><path d="M27 6v8m0 0l-3-3m3 3l3-3" stroke="#fff" stroke-width="2.5" fill="none"/></svg><span>Tip the top of the phone away from you to speed up</span></li>
+      <li><svg width="34" height="34" viewBox="0 0 34 34"><rect x="11" y="4" width="12" height="22" rx="3" fill="none" stroke="#ffd166" stroke-width="2.5" transform="rotate(20 17 17)"/><path d="M27 14V6m0 8l-3-3m3 3l3-3" stroke="#fff" stroke-width="2.5" fill="none" transform="rotate(180 27 10)"/></svg><span>Tip it back toward you to brake. Keep holding after you stop to reverse</span></li>
+      <li><svg width="34" height="34" viewBox="0 0 34 34"><rect x="5" y="11" width="24" height="12" rx="3" fill="none" stroke="#ffd166" stroke-width="2.5" transform="rotate(-18 17 17)"/><path d="M5 30c6 3 18 3 24 0" stroke="#fff" stroke-width="2.5" fill="none"/></svg><span>Turn it left or right, like a steering wheel, to steer</span></li>
+    </ul>
+    <p>Hold the phone the way you like during the countdown. That angle becomes "neutral". Tap Center any time to reset it.</p>
+    <button id="startBtn">Start race</button>
+  </div>
+</div>
+
+<div id="pausePanel" class="panel hide"><div class="card"><h2>Paused</h2><p>Hold the phone at your neutral angle, then tap Resume.</p><button id="resumeBtn">Resume</button> <button class="ghost" id="quitBtn">Restart</button></div></div>
+<div id="endPanel" class="panel hide"><div class="card"><h2 id="endTitle">Finished</h2><p id="endText"></p><button id="againBtn">Race again</button></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const R = Math.PI / 180;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const LAPS = 3, HW = 7.5, MAXV = 46, REVMAX = 9;
+
+if (!window.THREE) { $('menu').querySelector('p').textContent = 'The 3D engine did not load. Check your connection and reload.'; }
+
+// ---------- scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const skyCol = new THREE.Color('#f4a979');
+scene.background = skyCol;
+scene.fog = new THREE.Fog(skyCol, 140, 560);
+const cam = new THREE.PerspectiveCamera(65, 1, 0.5, 1000);
+scene.add(new THREE.HemisphereLight('#ffe7c4', '#2f5a35', 0.95));
+const sunL = new THREE.DirectionalLight('#fff0d4', 0.75);
+sunL.position.set(-200, 260, 160);
+scene.add(sunL);
+
+// ---------- track ----------
+const ctrl = [[0,0],[90,-14],[170,6],[215,70],[196,150],[128,176],[82,132],[28,160],[-48,184],[-118,142],[-142,64],[-100,8],[-46,-24]];
+const curve = new THREE.CatmullRomCurve3(ctrl.map(p => new THREE.Vector3(p[0] * 1.6, 0, p[1] * 1.6)), true, 'centripetal');
+const N = 800;
+const P = curve.getSpacedPoints(N); P.pop();
+const L = curve.getLength(), SEG = L / N;
+const T = [], NM = [];
+for (let i = 0; i < N; i++) {
+  const t = P[(i + 1) % N].clone().sub(P[(i + N - 1) % N]).normalize();
+  T.push(t); NM.push(new THREE.Vector3(-t.z, 0, t.x));
+}
+// safe corner speed per sample (looks ahead so cars brake before bends)
+const curv = T.map((t, i) => { const u = T[(i + 6) % N]; return Math.acos(clamp(t.dot(u), -1, 1)) / (6 * SEG); });
+const VC = curv.map((_, i) => { let m = 44; for (let j = 0; j < 40; j++) { const k = curv[(i + j) % N]; m = Math.min(m, Math.sqrt(15 / Math.max(k, 1e-4))); } return clamp(m, 14, 44); });
+
+function stripGeo(o1, o2, y, keep) {
+  const pos = [], idx = [];
+  for (let i = 0; i <= N; i++) {
+    const k = i % N, p = P[k], n = NM[k];
+    pos.push(p.x + n.x * o1, y, p.z + n.z * o1, p.x + n.x * o2, y, p.z + n.z * o2);
+  }
+  for (let i = 0; i < N; i++) { if (keep && !keep(i)) continue; const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+const mat = c => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide });
+scene.add(new THREE.Mesh(stripGeo(-HW, HW, 0.02), mat('#3b3f47')));
+scene.add(new THREE.Mesh(stripGeo(-0.18, 0.18, 0.05, i => i % 8 < 4), mat('#f2f2f2')));
+for (const s of [-1, 1]) {
+  scene.add(new THREE.Mesh(stripGeo(s * HW, s * (HW + 1.2), 0.04, i => (i >> 2) % 2 === 0), mat('#d7263d')));
+  scene.add(new THREE.Mesh(stripGeo(s * HW, s * (HW + 1.2), 0.04, i => (i >> 2) % 2 === 1), mat('#f5f5f5')));
+}
+// start line checker
+{
+  const g = new THREE.Group(), p = P[0], t = T[0];
+  const cols = 10, sq = (HW * 2) / cols;
+  for (let r = 0; r < 2; r++) for (let c = 0; c < cols; c++) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(sq, sq), mat((r + c) % 2 ? '#111' : '#fff'));
+    m.rotation.x = -Math.PI / 2; m.position.set(-HW + sq * (c + .5), 0.06, sq * (r - .5)); g.add(m);
+  }
+  g.position.copy(p); g.rotation.y = Math.atan2(t.x, t.z); scene.add(g);
+  // gantry
+  const postM = mat('#2b2d42');
+  for (const s of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.6, 7, 0.6), postM); post.position.set(s * (HW + 2), 3.5, 0); g.add(post); }
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(HW * 2 + 4.6, 1.4, 0.6), mat('#ffd166')); beam.position.set(0, 7, 0); g.add(beam);
+}
+// ground
+{
+  const gnd = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshLambertMaterial({ color: '#5f9b4a' }));
+  gnd.rotation.x = -Math.PI / 2; scene.add(gnd);
+}
+let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+for (const p of P) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z); }
+const CX = (minX + maxX) / 2, CZ = (minZ + maxZ) / 2;
+
+function nearest(x, z, from, range) {
+  let best = 0, bd = 1e18;
+  if (from == null) { for (let i = 0; i < N; i += 2) { const d = (P[i].x - x) ** 2 + (P[i].z - z) ** 2; if (d < bd) { bd = d; best = i; } } from = best; range = 4; }
+  for (let j = -range; j <= range; j++) { const i = (from + j + N) % N; const d = (P[i].x - x) ** 2 + (P[i].z - z) ** 2; if (d < bd) { bd = d; best = i; } }
+  return best;
+}
+const lateral = (x, z, i) => (x - P[i].x) * NM[i].x + (z - P[i].z) * NM[i].z;
+
+// seeded random so the world is the same each visit
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+// trees
+{
+  const COUNT = 320;
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.35, 0.5, 2.2, 5), new THREE.MeshLambertMaterial({ color: '#6b4a2b' }), COUNT);
+  const crown = new THREE.InstancedMesh(new THREE.ConeGeometry(2.4, 6, 6), new THREE.MeshLambertMaterial({ color: '#2f6b3a' }), COUNT);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3();
+  const crownCols = ['#2f6b3a', '#3d7f3f', '#26583a', '#4f8a3a'].map(c => new THREE.Color(c));
+  let n = 0, tries = 0;
+  while (n < COUNT && tries < 6000) {
+    tries++;
+    const x = minX - 140 + rnd() * (maxX - minX + 280), z = minZ - 140 + rnd() * (maxZ - minZ + 280);
+    const i = nearest(x, z);
+    if (Math.hypot(P[i].x - x, P[i].z - z) < HW + 6) continue;
+    const k = 0.7 + rnd() * 0.8;
+    s.set(k, k, k);
+    m.compose(v.set(x, 1.1 * k, z), q, s); trunk.setMatrixAt(n, m);
+    m.compose(v.set(x, (2.2 + 3) * k, z), q, s); crown.setMatrixAt(n, m);
+    crown.setColorAt(n, crownCols[n % 4]);
+    n++;
+  }
+  trunk.count = crown.count = n;
+  scene.add(trunk, crown);
+}
+// distant hills
+{
+  const cols = ['#7d9a5a', '#8f8bb0', '#a98fa6', '#6e8f62'];
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2 + rnd() * 0.2, r = 520 + rnd() * 140, h = 60 + rnd() * 110;
+    const hill = new THREE.Mesh(new THREE.ConeGeometry(90 + rnd() * 80, h, 7), new THREE.MeshLambertMaterial({ color: cols[i % 4] }));
+    hill.position.set(CX + Math.cos(a) * r, h / 2 - 2, CZ + Math.sin(a) * r); scene.add(hill);
+  }
+  const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(40, 24), new THREE.MeshBasicMaterial({ color: '#fff2c2', fog: false }));
+  sunDisc.position.set(CX - 700, 140, CZ + 600); sunDisc.lookAt(CX, 0, CZ); scene.add(sunDisc);
+}
+
+// ---------- cars ----------
+function makeCar(color, player) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.7, 4.3), new THREE.MeshLambertMaterial({ color }));
+  body.position.y = 0.7; g.add(body);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.6, 2.1), new THREE.MeshLambertMaterial({ color: '#1c2633' }));
+  cab.position.set(0, 1.3, -0.35); g.add(cab);
+  const spoiler = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.12, 0.5), new THREE.MeshLambertMaterial({ color: player ? '#fff' : '#222' }));
+  spoiler.position.set(0, 1.25, -2.0); g.add(spoiler);
+  if (player) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.02, 4.32), new THREE.MeshLambertMaterial({ color: '#fff' })); st.position.y = 1.06; g.add(st); }
+  const wg = new THREE.CylinderGeometry(0.45, 0.45, 0.4, 10), wm = new THREE.MeshLambertMaterial({ color: '#15161a' });
+  for (const [x, z] of [[1.1, 1.35], [-1.1, 1.35], [1.1, -1.35], [-1.1, -1.35]]) { const w = new THREE.Mesh(wg, wm); w.rotation.z = Math.PI / 2; w.position.set(x, 0.45, z); g.add(w); }
+  const lm = new THREE.MeshBasicMaterial({ color: '#fff7d1' });
+  for (const x of [0.65, -0.65]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.18, 0.05), lm); l.position.set(x, 0.75, 2.16); g.add(l); }
+  const tm = new THREE.MeshBasicMaterial({ color: '#ff3b3b' });
+  for (const x of [0.65, -0.65]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.15, 0.05), tm); l.position.set(x, 0.8, -2.16); g.add(l); }
+  scene.add(g);
+  return g;
+}
+const AI_COLS = ['#e63946', '#1d8fe1', '#f4c430', '#2bb673', '#9b5de5'];
+const me = { mesh: makeCar('#ff7a1a', true), x: 0, z: 0, h: 0, v: 0, idx: 0, lapBase: 0, prog: 0, hold: 0, done: false };
+const ais = AI_COLS.map(c => ({ mesh: makeCar(c), d: 0, off: 0, offT: 0, v: 0, skill: 1, t: 0, ph: 0 }));
+
+function trackAt(d) {
+  const s = ((d % L) + L) % L, f = s / SEG, i = Math.floor(f) % N, j = (i + 1) % N, u = f - Math.floor(f);
+  return { x: P[i].x + (P[j].x - P[i].x) * u, z: P[i].z + (P[j].z - P[i].z) * u, n: NM[i], t: T[i], i };
+}
+
+// ---------- input ----------
+const keys = {};
+addEventListener('keydown', e => { keys[e.key] = true; if (e.key.startsWith('Arrow')) e.preventDefault(); });
+addEventListener('keyup', e => { keys[e.key] = false; });
+const touch = { l: 0, r: 0, g: 0, b: 0 };
+for (const [id, k] of [['tl', 'l'], ['tr', 'r'], ['tg', 'g'], ['tb', 'b']]) {
+  const b = $(id);
+  const on = e => { if (e.cancelable) e.preventDefault(); touch[k] = 1; b.classList.add('on'); };
+  const off = e => { if (e.cancelable) e.preventDefault(); touch[k] = 0; b.classList.remove('on'); };
+  b.addEventListener('touchstart', on, { passive: false });
+  b.addEventListener('touchend', off, { passive: false });
+  b.addEventListener('touchcancel', off, { passive: false });
+  b.addEventListener('mousedown', on); b.addEventListener('mouseup', off); b.addEventListener('mouseleave', off);
+  b.addEventListener('contextmenu', e => e.preventDefault());
+}
+
+const tilt = { ok: false, pitch: 0, roll: 0, at: 0 };
+const neutral = { pitch: null, roll: 0 };
+let samples = [];
+function screenAngle() {
+  const a = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (typeof window.orientation === 'number' ? window.orientation : 0);
+  return a * R;
+}
+function onOri(e) {
+  if (e.beta == null || e.gamma == null) return;
+  const b = e.beta * R, g = e.gamma * R;
+  // gravity direction in the device's own frame
+  const gx = Math.cos(b) * Math.sin(g), gy = -Math.sin(b), gz = -Math.cos(b) * Math.cos(g);
+  // turn it into the screen's frame (handles portrait and both landscapes)
+  const a = screenAngle();
+  const sx = gx * Math.cos(a) - gy * Math.sin(a), sy = gx * Math.sin(a) + gy * Math.cos(a);
+  tilt.roll = Math.asin(clamp(sx, -1, 1)) / R;      // + = right side down
+  tilt.pitch = Math.atan2(-sy, -gz) / R;            // 90 = upright, 0 = flat face up
+  const first = !tilt.ok;
+  tilt.ok = true; tilt.at = performance.now();
+  if (first) setTimeout(tiltArrived, 400);
+  samples.push([tilt.pitch, tilt.roll]); if (samples.length > 30) samples.shift();
+}
+function calibrate() {
+  if (!samples.length) return false;
+  const k = samples.slice(-15);
+  neutral.pitch = k.reduce((s, v) => s + v[0], 0) / k.length;
+  neutral.roll = k.reduce((s, v) => s + v[1], 0) / k.length;
+  return true;
+}
+const shape = (v, dz, full) => { const a = Math.abs(v); return a < dz ? 0 : Math.sign(v) * Math.min(1, (a - dz) / (full - dz)); };
+let useTilt = false, steerS = 0;
+function readInput(dt) {
+  let thr = 0, st = 0;
+  if (useTilt && tilt.ok && neutral.pitch != null) {
+    thr = shape(neutral.pitch - tilt.pitch, 4, 20);
+    st = shape(tilt.roll - neutral.roll, 3, 24);
+  }
+  if (keys.ArrowUp || keys.w || touch.g) thr = 1;
+  if (keys.ArrowDown || keys.s || touch.b) thr = -1;
+  if (keys.ArrowLeft || keys.a || touch.l) st = -1;
+  if (keys.ArrowRight || keys.d || touch.r) st = 1;
+  steerS += (st - steerS) * Math.min(1, dt * 10);
+  return { thr, st: steerS };
+}
+addEventListener('orientationchange', () => { if (useTilt) setTimeout(() => { calibrate(); flash('Neutral angle reset'); }, 700); });
+
+// ---------- game state ----------
+let state = 'menu', clock = 0, raceTime = 0, countT = 0, paused = false, endTimer = 0;
+function place() {
+  const slots = 6, playerSlot = 3;
+  let ai = 0;
+  for (let k = 0; k < slots; k++) {
+    const i = (N - 5 - k * 9 + N) % N, off = k % 2 ? 3.2 : -3.2;
+    if (k === playerSlot) {
+      me.x = P[i].x + NM[i].x * off; me.z = P[i].z + NM[i].z * off; me.h = Math.atan2(T[i].x, T[i].z);
+      me.v = 0; me.idx = i; me.lapBase = -L; me.prog = i * SEG - L; me.done = false; me.hold = 0;
+    } else {
+      const a = ais[ai++];
+      a.d = i * SEG - L; a.off = a.offT = off; a.v = 0; a.skill = 0.76 + rnd() * 0.12; a.t = 1 + rnd() * 3; a.ph = rnd() * 6;
+    }
+  }
+}
+place();
+
+function startRace() {
+  place(); raceTime = 0; countT = 3.6; state = 'count'; endTimer = 0;
+  $('menu').classList.add('hide'); $('endPanel').classList.add('hide'); $('hud').classList.add('on');
+}
+
+let noteT = 0;
+function flash(t, s = 2.5) { $('note').textContent = t; $('note').style.display = 'block'; noteT = s; }
+
+function tiltArrived() {
+  useTilt = true;
+  $('pad').classList.remove('on'); $('meter').classList.remove('hide'); $('recenter').classList.remove('hide');
+  if (state === 'race') { calibrate(); flash('Tilt is on. Your current angle is neutral.'); }
+}
+$('startBtn').addEventListener('click', () => {
+  // listen for tilt and start the race at once; tilt takes over only if the phone actually sends it
+  addEventListener('deviceorientation', onOri);
+  const touchy = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
+  if (touchy) $('pad').classList.add('on');
+  $('meter').classList.add('hide'); $('recenter').classList.add('hide');
+  startRace();
+  // iPhone asks for motion access here; it must happen inside the tap. Never wait on it.
+  try {
+    const D = window.DeviceOrientationEvent;
+    if (D && typeof D.requestPermission === 'function') D.requestPermission().catch(() => {});
+  } catch (e) {}
+  setTimeout(() => {
+    if (!tilt.ok) flash(touchy ? 'Tilt is blocked on this page, so drive with the buttons.' : 'No tilt sensor here. Use the arrow keys.', 4);
+  }, 1800);
+});
+$('recenter').addEventListener('click', () => { if (calibrate()) flash('Neutral angle set'); });
+$('pauseBtn').addEventListener('click', () => { if (state === 'race' || state === 'count') { paused = true; $('pausePanel').classList.remove('hide'); } });
+$('resumeBtn').addEventListener('click', () => { paused = false; $('pausePanel').classList.add('hide'); if (useTilt) calibrate(); });
+$('quitBtn').addEventListener('click', () => { paused = false; $('pausePanel').classList.add('hide'); startRace(); });
+$('againBtn').addEventListener('click', startRace);
+
+// ---------- update ----------
+function updatePlayer(dt, inp) {
+  const i = me.idx = nearest(me.x, me.z, me.idx, 12);
+  const lat = lateral(me.x, me.z, i);
+  const off = Math.abs(lat) > HW + 1.2;
+  const vmax = off ? 17 : MAXV;
+  let { thr, st } = inp;
+  if (state !== 'race') thr = 0;
+  if (thr > 0) {
+    me.hold = 0;
+    if (me.v < -0.3) me.v += 30 * thr * dt;
+    else me.v += 15 * thr * dt * (1 - 0.55 * me.v / MAXV);
+  } else if (thr < 0) {
+    if (me.v > 0.3) { me.v += 32 * thr * dt; me.hold = 0; }
+    else { me.hold += dt; if (me.hold > 0.35) me.v = Math.max(-REVMAX, me.v + 7 * thr * dt); else me.v = Math.min(me.v, 0) * (1 - dt * 3); }
+  } else {
+    const roll = 1.6 * dt;
+    me.v = Math.abs(me.v) < roll ? 0 : me.v - Math.sign(me.v) * roll;
+  }
+  me.v -= me.v * 0.12 * dt;
+  if (off) me.v -= me.v * 1.1 * dt;
+  if (me.v > vmax) me.v += (vmax - me.v) * 2.5 * dt;
+  const grip = clamp(Math.abs(me.v) / 10, 0, 1) * (1 - 0.35 * clamp(Math.abs(me.v) / MAXV, 0, 1));
+  me.h -= st * 1.7 * grip * Math.sign(me.v) * dt;
+  me.x += Math.sin(me.h) * me.v * dt; me.z += Math.cos(me.h) * me.v * dt;
+  me.x = clamp(me.x, minX - 120, maxX + 120); me.z = clamp(me.z, minZ - 120, maxZ + 120);
+  // laps
+  const ni = nearest(me.x, me.z, me.idx, 12);
+  if (me.idx > N * 0.8 && ni < N * 0.2) me.lapBase += L;
+  else if (me.idx < N * 0.2 && ni > N * 0.8) me.lapBase -= L;
+  me.idx = ni;
+  if (!me.done) me.prog = me.lapBase + ni * SEG;
+  me.lat = lateral(me.x, me.z, ni);
+  if (!me.done && state === 'race' && me.prog >= LAPS * L) { me.done = true; finish(); }
+}
+function updateAI(dt) {
+  for (const a of ais) {
+    const tr = trackAt(a.d);
+    a.t -= dt;
+    if (a.t < 0) { a.t = 2 + rnd() * 4; a.offT = (rnd() * 2 - 1) * 4.5; }
+    let target = VC[tr.i] * a.skill * (1 + 0.04 * Math.sin(clock * 0.7 + a.ph));
+    if (state !== 'race') target = 0;
+    // don't drive through the player or each other
+    const gapMe = me.prog - a.d;
+    if (gapMe > 0 && gapMe < 10 && Math.abs((me.lat || 0) - a.off) < 2.8) { target = Math.min(target, Math.max(me.v, 0) * 0.9); a.offT = me.lat > 0 ? -4.5 : 4.5; }
+    for (const b of ais) { if (b === a) continue; const g = b.d - a.d; if (g > 0 && g < 8 && Math.abs(b.off - a.off) < 2.6) { target = Math.min(target, b.v * 0.95); a.offT = b.off > 0 ? -4 : 4; } }
+    a.v += clamp(target - a.v, -26 * dt, 11 * dt);
+    a.d += a.v * dt;
+    a.off += clamp(a.offT - a.off, -1.8 * dt, 1.8 * dt);
+    const p = trackAt(a.d);
+    a.x = p.x + p.n.x * a.off; a.z = p.z + p.n.z * a.off;
+    a.mesh.position.set(a.x, 0, a.z);
+    a.mesh.rotation.y = Math.atan2(p.t.x, p.t.z);
+  }
+  // bumps with the player
+  for (const a of ais) {
+    const dx = me.x - a.x, dz = me.z - a.z, d = Math.hypot(dx, dz);
+    if (d < 2.7 && d > 0.001) {
+      const push = (2.7 - d);
+      me.x += dx / d * push; me.z += dz / d * push;
+      me.v *= 1 - 2.5 * dt; a.v *= 1 - 1.5 * dt;
+    }
+  }
+}
+function place1() {
+  let p = 1;
+  for (const a of ais) if (a.d > me.prog) p++;
+  return p;
+}
+const ord = n => n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
+const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+function finish() {
+  const p = place1();
+  state = 'end'; endTimer = 1.6;
+  $('endTitle').textContent = p === 1 ? 'You won!' : `You finished ${ord(p)}`;
+  $('endText').textContent = `${ord(p)} of 6 · time ${fmt(raceTime)}`;
+}
+
+const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmp = new THREE.Vector3();
+let hudT = 0, last = performance.now(), orbit = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  let dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (paused) dt = 0;
+  clock += dt;
+  const inp = readInput(dt);
+  if (state === 'count') {
+    countT -= dt;
+    $('big').textContent = countT > 3 ? '' : countT > 0 ? Math.ceil(countT) : 'GO';
+    if (countT <= 0.35 && useTilt && neutral.pitch == null) calibrate();
+    if (countT <= 0) { if (useTilt) calibrate(); state = 'race'; }
+  } else if (state === 'race') {
+    raceTime += dt;
+    if (countT > -1) { countT -= dt; if (countT <= -1) $('big').textContent = ''; }
+  }
+  if (state === 'end' && endTimer > 0) { endTimer -= dt; if (endTimer <= 0) $('endPanel').classList.remove('hide'); }
+  if (noteT > 0) { noteT -= dt; if (noteT <= 0) $('note').style.display = 'none'; }
+
+  if (state !== 'menu') updatePlayer(dt, inp);
+  updateAI(dt);
+  me.mesh.position.set(me.x, 0, me.z); me.mesh.rotation.y = me.h;
+
+  if (state === 'menu') {
+    orbit += dt * 0.12;
+    cam.position.set(me.x + Math.sin(orbit) * 22, 9, me.z + Math.cos(orbit) * 22);
+    cam.lookAt(me.x, 1, me.z);
+    camPos.copy(cam.position);
+  } else {
+    const fx = Math.sin(me.h), fz = Math.cos(me.h);
+    const back = me.v < -0.5 ? -1 : 1;
+    tmp.set(me.x - fx * 9.5 * back, 4.2, me.z - fz * 9.5 * back);
+    camPos.lerp(tmp, Math.min(1, dt * 5));
+    camLook.set(me.x + fx * 5 * back, 1.2, me.z + fz * 5 * back);
+    cam.position.copy(camPos); cam.lookAt(camLook);
+    cam.fov = 62 + clamp(Math.abs(me.v) / MAXV, 0, 1) * 10; cam.updateProjectionMatrix();
+  }
+
+  hudT -= dt;
+  if (hudT <= 0 && state !== 'menu') {
+    hudT = 0.1;
+    $('kmh').textContent = Math.round(Math.abs(me.v) * 3.6);
+    const g = $('gear'); const rev = me.v < -0.3; g.textContent = rev ? 'R' : 'D'; g.classList.toggle('r', rev);
+    $('lap').textContent = `${clamp(Math.floor(me.prog / L) + 1, 1, LAPS)}/${LAPS}`;
+    $('pos').textContent = `${place1()}/6`;
+    $('time').textContent = fmt(raceTime);
+    $('dot').style.transform = `translate(${inp.st * 22}px,${-inp.thr * 22}px)`;
+  }
+  renderer.render(scene, cam);
+}
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+requestAnimationFrame(frame);
+window.__game = { __P: P, me, ais, tilt, neutral, onOri, startRace, get state() { return state; }, L, keys };
+}
+</script>
+</body>
+</html>
